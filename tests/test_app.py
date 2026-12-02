@@ -103,7 +103,10 @@ def test_app_runs_benchmark_on_demo_data(tmp_path, monkeypatch):
         "Download resultaatbestand",
     ]
     report = result_files[0].with_suffix(".html").read_text(encoding="utf-8")
-    assert "Namen van je eigen kolommen" in report
+    assert "Gebruikte variabelen" in report
+    assert "Niet gebruikt om te voorspellen: Uitval: Dropout" in report
+    groups = {g["variable"] for g in result["metadata"]["variable_groups"]}
+    assert "Vooropleiding_niveau" in groups
     assert "ROCMondriaan" in report
 
 

@@ -31,18 +31,20 @@ from uitnodigingsregel_benchmark.report import (
     HELP_TEXTS,
     IMPACT_COLORS_TEXT,
     IMPACT_TEXT,
-    LOCAL_NAMES_TEXT,
     PRECISION_RECALL_TEXT,
     QUICK_TEXT,
     REFERENCE_LABEL,
     REFERENCE_TEXT,
     SPREAD_TEXT,
     STOPLIGHT_TEXT,
+    VARIABLES_TEXT,
     build_html_report,
     close_to_best,
     display_name,
+    excluded_text,
     reference_label,
     split_description,
+    used_variables,
     variable_label,
     with_spread,
     within_spread,
@@ -78,6 +80,7 @@ for key in (
     "result_path",
     "comparison",
     "local_names",
+    "excluded",
     "warnings",
 ):
     st.session_state.setdefault(key, None)
@@ -422,10 +425,17 @@ if start:
         else:
             st.session_state.result = result
             st.session_state.local_names = local_names
+            st.session_state.excluded = {
+                "Uitval": dropout_col,
+                "Studentnummer": id_col,
+                "Cohort": cohort_col,
+            }
             shared = sharing.fetch_shared_data()
             st.session_state.comparison = compare_with_shared(result, shared) if shared else None
             st.session_state.result_path.with_suffix(".html").write_text(
-                build_html_report(result, local_names, st.session_state.comparison),
+                build_html_report(
+                    result, local_names, st.session_state.comparison, st.session_state.excluded
+                ),
                 encoding="utf-8",
             )
 
@@ -482,6 +492,15 @@ with st.container(border=True):
     if result.get("references"):
         st.caption(REFERENCE_TEXT)
 
+with st.container(border=True):
+    st.subheader("Gebruikte variabelen")
+    st.caption(VARIABLES_TEXT)
+    st.dataframe(
+        pd.DataFrame(used_variables(result, local_names)), hide_index=True, width="stretch"
+    )
+    if not_used := excluded_text(st.session_state.excluded):
+        st.caption(not_used)
+
 if metadata["impact_measured"]:
     with st.container(border=True):
         st.subheader("Impact per variabele", help=IMPACT_COLORS_TEXT)
@@ -494,19 +513,6 @@ if metadata["impact_measured"]:
         st.caption(IMPACT_TEXT)
         if metadata["split"].get("repeats", 1) > 1:
             st.caption(SPREAD_TEXT)
-        if local_names:
-            with st.expander("Namen van je eigen kolommen in de uitkomst"):
-                st.caption(LOCAL_NAMES_TEXT)
-                st.dataframe(
-                    pd.DataFrame(
-                        [
-                            {"Naam in de uitkomst": public, "Je eigen kolom of groep": own}
-                            for public, own in local_names.items()
-                        ]
-                    ),
-                    hide_index=True,
-                    width="stretch",
-                )
 
 with st.container(border=True):
     st.subheader("Rapport en resultaatbestand")
@@ -517,7 +523,9 @@ with st.container(border=True):
     )
     st.download_button(
         "Download rapport",
-        data=build_html_report(result, local_names, st.session_state.comparison),
+        data=build_html_report(
+            result, local_names, st.session_state.comparison, st.session_state.excluded
+        ),
         file_name=result_path.with_suffix(".html").name,
         mime="text/html",
     )

@@ -20,11 +20,15 @@ IMPACT_TEXT = (
     "procentpunten kan toeval zijn, zeker bij een kleine groep studenten. Twee variabelen "
     "die hetzelfde zeggen kunnen elk onbelangrijk lijken, omdat de ander het overneemt."
 )
-LOCAL_NAMES_TEXT = (
-    "De uitkomst gebruikt de namen van de gedeelde variabelenlijst. Kolommen die daar niet "
-    "in staan hebben een neutrale naam. Deze tabel staat alleen in dit rapport en op je "
-    "eigen scherm, niet in het resultaatbestand."
+VARIABLES_TEXT = (
+    "De variabelen waarmee de modellen voorspellen. De uitkomst gebruikt de namen van de "
+    "gedeelde variabelenlijst; kolommen die daar niet in staan hebben een neutrale naam. Je "
+    "eigen kolomnamen staan alleen in dit rapport en op je eigen scherm, niet in het "
+    "resultaatbestand."
 )
+OWN_COLUMN = "Je kolom of groep"
+RESULT_NAME = "Naam in het resultaat"
+MADE_OF = "Bestaat uit"
 SPREAD_TEXT = (
     "De getallen zijn gemiddelden over meerdere splitsingen van de data; achter ± staat hoeveel "
     "ze per splitsing verschilden. Een grijze balk valt binnen die spreiding: het verschil is "
@@ -106,6 +110,43 @@ def variable_label(name: str, columns: list[str] | None, local_names: dict[str, 
     if columns and len(columns) > 1:
         return f"{label} ({len(columns)} kolommen samen)"
     return label
+
+
+def used_variables(result: dict, local_names: dict[str, str] | None) -> list[dict[str, str]]:
+    """One row per variable the models used: groups first, then single columns.
+
+    Args:
+        result: Benchmark result.
+        local_names: Names in the result mapped to the institution's own names.
+
+    Returns:
+        Rows with the institution's name, the name in the result and, for a group,
+        the columns it joins.
+    """
+    own = local_names or {}
+    metadata = result["metadata"]
+    groups = metadata.get("variable_groups", [])
+    grouped = {column for group in groups for column in group["columns"]}
+    rows = [
+        {
+            OWN_COLUMN: own.get(group["variable"], group["variable"]),
+            RESULT_NAME: group["variable"],
+            MADE_OF: ", ".join(own.get(c, c) for c in group["columns"]),
+        }
+        for group in groups
+    ]
+    rows += [
+        {OWN_COLUMN: own.get(column, column), RESULT_NAME: column, MADE_OF: ""}
+        for column in metadata["features_available"]
+        if column not in grouped
+    ]
+    return rows
+
+
+def excluded_text(excluded: dict[str, str | None] | None) -> str:
+    """Sentence naming the columns that are not used to predict, such as the dropout column."""
+    parts = [f"{role}: {column}" for role, column in (excluded or {}).items() if column]
+    return f"Niet gebruikt om te voorspellen: {'; '.join(parts)}." if parts else ""
 
 
 def within_spread(entry: dict) -> bool:
@@ -270,6 +311,7 @@ def build_html_report(
     result: dict,
     local_names: dict[str, str] | None = None,
     comparison: dict | None = None,
+    excluded: dict[str, str | None] | None = None,
 ) -> str:
     """Build a standalone HTML report of a benchmark result.
 
@@ -280,6 +322,8 @@ def build_html_report(
         local_names: Names in the result mapped to the institution's own names; shown
             in the report so the reader knows which variable is meant.
         comparison: Output of compare_with_shared(), or None without shared results.
+        excluded: Role mapped to the column that is not used to predict, such as
+            {"Uitval": "Dropout"}; shown below the used variables.
 
     Returns:
         The report as one HTML document.
@@ -320,6 +364,19 @@ def build_html_report(
         *([f'<p class="note">{escape(REFERENCE_TEXT)}</p>'] if result.get("references") else []),
     ]
 
+    variable_rows = "".join(
+        "<tr>" + "".join(f"<td>{escape(row[key])}</td>" for key in row) + "</tr>"
+        for row in used_variables(result, local_names)
+    )
+    not_used = excluded_text(excluded)
+    parts += [
+        "<h2>Gebruikte variabelen</h2>",
+        f'<p class="note">{escape(VARIABLES_TEXT)}</p>',
+        f"<table><tr><th>{OWN_COLUMN}</th><th>{RESULT_NAME}</th><th>{MADE_OF}</th></tr>"
+        f"{variable_rows}</table>",
+        *([f'<p class="note">{escape(not_used)}</p>'] if not_used else []),
+    ]
+
     if metadata.get("impact_measured"):
         parts += [
             "<h2>Impact per variabele</h2>",
@@ -341,18 +398,6 @@ def build_html_report(
 
     if comparison:
         parts.append(comparison_section(comparison, local_names))
-
-    if local_names:
-        rows = "".join(
-            f"<tr><td>{escape(public)}</td><td>{escape(own)}</td></tr>"
-            for public, own in local_names.items()
-        )
-        parts += [
-            "<h2>Namen van je eigen kolommen</h2>",
-            f'<p class="note">{escape(LOCAL_NAMES_TEXT)}</p>',
-            f"<table><tr><th>Naam in de uitkomst</th><th>Je eigen kolom of groep</th></tr>"
-            f"{rows}</table>",
-        ]
 
     parts.append(
         "<footer>Dit rapport bevat uitkomsten per model, namen van variabelen en aantallen "

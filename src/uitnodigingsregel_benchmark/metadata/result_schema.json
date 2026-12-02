@@ -59,6 +59,18 @@
         "dropout_rate_train": {"type": "number", "minimum": 0, "maximum": 1},
         "dropout_rate_test": {"type": "number", "minimum": 0, "maximum": 1},
         "features_available": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+        "variable_groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["variable", "columns"],
+            "properties": {
+              "variable": {"$ref": "#/$defs/name"},
+              "columns": {"type": "array", "items": {"$ref": "#/$defs/name"}, "minItems": 2}
+            }
+          }
+        },
         "n_own_variables": {"type": "integer", "minimum": 0},
         "run_date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
         "cv_folds": {"type": "integer"},

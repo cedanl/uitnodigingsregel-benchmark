@@ -38,6 +38,9 @@ def _unknown_names(result: dict) -> list[str]:
     """Names in the result that are neither shared nor neutral, such as own column names."""
     columns: set[str] = set(result["metadata"]["features_available"])
     variables: set[str] = set()
+    for group in result["metadata"].get("variable_groups", []):
+        variables.add(group["variable"])
+        columns |= set(group["columns"])
     single_variable = result.get("references", {}).get("single_variable")
     if single_variable:
         if "columns" in single_variable:

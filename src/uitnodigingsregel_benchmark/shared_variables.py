@@ -174,6 +174,9 @@ def apply_shared_names(result: dict, names: dict[str, str]) -> dict[str, str]:
 
     metadata = result["metadata"]
     metadata["features_available"] = [column_name(c) for c in metadata["features_available"]]
+    for group in metadata.get("variable_groups", []):
+        group["variable"] = variable_name(group["variable"], group["columns"])
+        group["columns"] = [column_name(c) for c in group["columns"]]
     for model in result["models"].values():
         for entry in model.get("feature_importance", []):
             entry["feature"] = column_name(entry["feature"])
