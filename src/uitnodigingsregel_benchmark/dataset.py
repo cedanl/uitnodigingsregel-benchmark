@@ -12,6 +12,8 @@ from numbers_parser import Document
 MAX_LISTED_COLUMNS = 5
 ROW_NUMBER_ID = "rijnummer"
 ZIP_SIGNATURE = b"PK\x03\x04"
+# Text that stands for a missing value in exports from Excel, SPSS and databases
+MISSING_TEXT = {"na", "n/a", "nan", "null", "none", "nvt", "n.v.t.", "onbekend", "#n/a"}
 
 
 class DataValidationError(ValueError):
@@ -52,6 +54,27 @@ def _whole_numbers_as_int(data: pd.DataFrame) -> pd.DataFrame:
         values = data[column]
         if values.notna().all() and (values % 1 == 0).all():
             data[column] = values.astype("int64")
+    return data
+
+
+def _is_missing_text(value: object) -> bool:
+    text = str(value).strip()
+    return not any(ch.isalnum() for ch in text) or text.lower() in MISSING_TEXT
+
+
+def _numbers_with_missing_text(data: pd.DataFrame) -> pd.DataFrame:
+    """Read text columns that hold numbers plus placeholders such as '.' as number columns.
+
+    Without this, every value of such a column would become a variable of its own.
+    """
+    for column in data.columns:
+        if pd.api.types.is_numeric_dtype(data[column]):
+            continue
+        values = data[column].dropna()
+        missing = values.map(_is_missing_text)
+        numbers = pd.to_numeric(values[~missing], errors="coerce")
+        if missing.any() and len(numbers) and numbers.notna().all():
+            data[column] = pd.to_numeric(data[column].mask(data[column].map(_is_missing_text)))
     return data
 
 
@@ -101,6 +124,7 @@ def read_student_data(source: str | Path | bytes) -> pd.DataFrame:
             f"{name} kan niet worden gelezen ({e}). Gebruik een CSV-, Excel- (.xlsx) "
             "of Numbers-bestand met de kolomnamen in de eerste rij."
         ) from e
+    data = _numbers_with_missing_text(data)
     return data.drop_duplicates().reset_index(drop=True)
 
 

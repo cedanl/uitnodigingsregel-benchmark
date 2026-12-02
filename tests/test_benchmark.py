@@ -407,3 +407,27 @@ def test_read_student_data_reads_csv_excel_and_numbers(tmp_path, kind):
         assert data["Opleiding"].tolist() == ["Coördinator", "Financiële administratie"]
         assert data["Dropout"].tolist() == [0, 1]
         assert data["Dropout"].dtype == "int64"
+
+
+def test_read_student_data_reads_numbers_with_missing_text(tmp_path):
+    path = tmp_path / "data.csv"
+    path.write_text(
+        "Dropout;aanmelddagen;opleiding\n0;12;Zorg\n1;.;Techniek\n0; ;Zorg\n1;NA;.\n",
+        encoding="utf-8",
+    )
+    data = read_student_data(path)
+    assert data["aanmelddagen"].tolist()[0] == 12
+    assert data["aanmelddagen"].isna().tolist() == [False, True, True, True]
+    assert data["opleiding"].tolist() == ["Zorg", "Techniek", "Zorg", "."]
+
+
+def test_cli_recognises_student_number_column(tmp_path, monkeypatch):
+    if not DEMO_TRAIN.exists():
+        pytest.skip("Demo data niet aanwezig")
+    monkeypatch.chdir(tmp_path)
+    data = pd.read_csv(DEMO_TRAIN, sep="\t").rename(columns={"Studentnummer": "StudentNr"})
+    data.to_csv(tmp_path / "data.csv", index=False)
+    (tmp_path / "config.yaml").write_text("n_jobs: 1\n", encoding="utf-8")
+    assert main(["--train", "data.csv", "--quick"]) == 0
+    (result_file,) = (tmp_path / "results").glob("*.json")
+    assert "StudentNr" not in result_file.read_text(encoding="utf-8")
