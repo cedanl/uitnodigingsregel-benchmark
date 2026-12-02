@@ -203,7 +203,7 @@ def run_benchmark(
     """Run the benchmark on one data file and write the result.
 
     Args:
-        train_path: Path to the CSV with known outcomes.
+        train_path: Path to the CSV, Excel or Numbers file with known outcomes.
         config: Settings from load_config().
         results_dir: Directory to write the result file.
         quick_mode: Whether the settings are those of quick mode; stated in the result.

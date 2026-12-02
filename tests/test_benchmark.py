@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 import student_signal
 from conftest import make_result
+from numbers_parser import Document
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import Lasso
 from sklearn.model_selection import train_test_split
@@ -369,13 +370,40 @@ def test_reference_variable_must_be_a_numeric_feature():
         run_benchmark_on_data(data, config)
 
 
-@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252"])
-def test_read_student_data_reads_excel_encodings(tmp_path, encoding):
-    content = "Studentnummer;Opleiding;Dropout\n1;Coördinator;0\n2;Financiële administratie;1\n"
-    path = tmp_path / "data.csv"
-    path.write_bytes(content.encode(encoding))
+STUDENT_ROWS = [
+    ["Studentnummer", "Opleiding", "Dropout"],
+    [1, "Coördinator", 0],
+    [2, "Financiële administratie", 1],
+]
+
+
+def _write_numbers(path):
+    doc = Document(num_header_cols=0)
+    table = doc.sheets[0].tables[0]
+    for r, row in enumerate(STUDENT_ROWS):
+        for c, value in enumerate(row):
+            table.write(r, c, value)
+    doc.save(path)
+
+
+def _write_student_file(path, kind):
+    if kind == "xlsx":
+        pd.DataFrame(STUDENT_ROWS[1:], columns=STUDENT_ROWS[0]).to_excel(path, index=False)
+    elif kind == "numbers":
+        _write_numbers(path)
+    else:
+        text = "\n".join(";".join(str(v) for v in row) for row in STUDENT_ROWS) + "\n"
+        path.write_bytes(text.encode(kind))
+
+
+@pytest.mark.parametrize("kind", ["utf-8", "utf-8-sig", "cp1252", "utf-16", "xlsx", "numbers"])
+def test_read_student_data_reads_csv_excel_and_numbers(tmp_path, kind):
+    path = tmp_path / "data"
+    _write_student_file(path, kind)
 
     for source in (path, path.read_bytes()):
         data = read_student_data(source)
-        assert list(data.columns) == ["Studentnummer", "Opleiding", "Dropout"]
+        assert list(data.columns) == STUDENT_ROWS[0]
         assert data["Opleiding"].tolist() == ["Coördinator", "Financiële administratie"]
+        assert data["Dropout"].tolist() == [0, 1]
+        assert data["Dropout"].dtype == "int64"

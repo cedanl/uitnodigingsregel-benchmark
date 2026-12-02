@@ -22,7 +22,7 @@ brew install libomp
 
 ## Welke data heb je nodig
 
-Eén CSV-bestand met studenten van wie de afloop bekend is. Dat is hetzelfde bestand waarmee je de Uitnodigingsregel traint. Een bestand met het huidige cohort is niet nodig: daarvan is de afloop nog niet bekend, dus daar kun je niet op toetsen. De benchmark verdeelt het bestand zelf in een deel om te trainen en een deel om te toetsen.
+Eén bestand (CSV, Excel of Numbers) met studenten van wie de afloop bekend is. Dat is hetzelfde bestand waarmee je de Uitnodigingsregel traint. Een bestand met het huidige cohort is niet nodig: daarvan is de afloop nog niet bekend, dus daar kun je niet op toetsen. De benchmark verdeelt het bestand zelf in een deel om te trainen en een deel om te toetsen.
 
 - **Eén rij per student**, met eerstejaars die in hetzelfde jaar zijn begonnen of in een paar opeenvolgende jaren.
 - **Een kolom met de afloop**: 1 als de student is uitgevallen, 0 als niet. Standaard heet die kolom `Dropout`.
@@ -46,7 +46,7 @@ uv run uitnodigingsregel-benchmark
 
 De app opent in je browser. Stoppen doe je met Ctrl+C in het terminalvenster.
 
-1. **Kies je data.** Upload een CSV met één rij per student, een kolom die aangeeft of de student is uitgevallen (1) of niet (0), en de kenmerken van de student. Een kolom met studentnummers is niet nodig. Of klik op de demo-data om de app eerst te proberen.
+1. **Kies je data.** Upload een CSV-, Excel- of Numbers-bestand met één rij per student, een kolom die aangeeft of de student is uitgevallen (1) of niet (0), en de kenmerken van de student. Een kolom met studentnummers is niet nodig. Of klik op de demo-data om de app eerst te proberen.
 2. **Controleer de kolommen.** De app herkent de uitvalkolom, het studentnummer en een cohortkolom, stelt voor welke kolommen samen één variabele vormen, en koppelt je kolommen aan de gedeelde variabelenlijst. Pas aan wat niet klopt. Kan de data niet worden gebruikt, dan staat er direct waarom.
 3. **Draai de benchmark.** Kies snel (een eerste controle, ongeveer een minuut) of volledig (alle modellen, vijf keer met een andere splitsing van de data, voor een uitkomst om te delen), of de impact per variabele wordt gemeten, en eventueel een variabele om mee te vergelijken (bijvoorbeeld verzuim).
 4. **Lees de uitkomst.** Per model de precisie en recall als de 20% studenten met de hoogste voorspelde kans worden uitgenodigd, en een grafiek met de impact per variabele.
@@ -123,7 +123,7 @@ uv run uitnodigingsregel-benchmark --demo --quick
 
 Draai hem daarna op je eigen data:
 
-1. Zet je CSV in `data/01-raw/user_data/`: één bestand met een kolom `Dropout` (1 = uitgevallen, 0 = niet) en de kenmerken van de student. Een kolom met studentnummers is niet nodig.
+1. Zet je bestand in `data/01-raw/user_data/`: één bestand met een kolom `Dropout` (1 = uitgevallen, 0 = niet) en de kenmerken van de student. Een kolom met studentnummers is niet nodig.
 2. Vul `instelling_id` en `dropout_year` in `config.yaml` in.
 3. Start:
 
@@ -138,7 +138,7 @@ Vóór het trainen controleert de benchmark de data. Ontbreekt er iets of klopt 
 | Optie | Wat het doet |
 |---|---|
 | (geen) | Start de app |
-| `--train PAD` | Draai op je eigen CSV |
+| `--train PAD` | Draai op je eigen bestand (CSV, Excel of Numbers) |
 | `--demo` | Draai op de demo-data; schrijft `results/benchmark_demo_*.json` |
 | `--quick` | Drie modellen, minder zoekrondes en één splitsing, voor een eerste controle. In het resultaatbestand staat `quick_mode: true`; deel een snelle uitkomst niet |
 | `--cohort-column NAAM` | Toets op een later cohort (zie hieronder) |

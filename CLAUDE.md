@@ -66,5 +66,5 @@ Repeated splits: a random split runs `repeats` times (default 5, quick 1). The p
 Result format: `write_result` runs `check.check_result` and writes nothing if it fails. Changing the result structure means updating `metadata/result_schema.json`, and raising `check.FORMAT_VERSION` when old files can no longer be read the same way. CI checks every `results/*.json`.
 
 ## Data
-Input: one CSV with a `Dropout` column (0/1) and any student features. With `cohort_column` set (in `config.yaml` or `--cohort-column`) and at least two cohorts in the data, the tool trains on the earlier cohorts and tests on the last one. Otherwise it splits 80/20 at random. `metadata.split` in the result states which split was used.
+Input: one CSV (any separator and encoding), Excel (.xlsx) or Numbers file with a `Dropout` column (0/1) and any student features. With `cohort_column` set (in `config.yaml` or `--cohort-column`) and at least two cohorts in the data, the tool trains on the earlier cohorts and tests on the last one. Otherwise it splits 80/20 at random. `metadata.split` in the result states which split was used.
 Output: `results/benchmark_{instelling_id}_{dropout_year}.json`
