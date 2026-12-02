@@ -20,6 +20,14 @@ def _list_columns(columns: object) -> str:
     return f"{listed} en {extra} andere" if extra > 0 else listed
 
 
+def _decode(raw: bytes) -> str:
+    """Decode UTF-8 (with or without BOM), or else the Windows encoding Excel saves CSV in."""
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252")
+
+
 def read_student_data(source: str | Path | bytes) -> pd.DataFrame:
     """Read a student CSV file; the separator is detected automatically.
 
@@ -33,7 +41,7 @@ def read_student_data(source: str | Path | bytes) -> pd.DataFrame:
         DataValidationError: If the file does not exist or cannot be read.
     """
     if isinstance(source, bytes):
-        name, buffer = "Het bestand", io.BytesIO(source)
+        name, raw = "Het bestand", source
     else:
         path = Path(source)
         if not path.exists():
@@ -41,9 +49,9 @@ def read_student_data(source: str | Path | bytes) -> pd.DataFrame:
                 f"Het bestand {path} bestaat niet. Zet je CSV in data/01-raw/user_data/ "
                 "en geef het pad op met --train, of gebruik --demo voor de demo-data."
             )
-        name, buffer = f"Het bestand {path}", path
+        name, raw = f"Het bestand {path}", path.read_bytes()
     try:
-        data = pd.read_csv(buffer, sep=None, engine="python")
+        data = pd.read_csv(io.StringIO(_decode(raw)), sep=None, engine="python")
     except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as e:
         raise DataValidationError(f"{name} kan niet worden gelezen als CSV ({e}).") from e
     return data.drop_duplicates().reset_index(drop=True)

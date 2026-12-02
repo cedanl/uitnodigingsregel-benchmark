@@ -17,6 +17,7 @@ from uitnodigingsregel_benchmark.cli import main
 from uitnodigingsregel_benchmark.dataset import (
     DataValidationError,
     ensure_id_column,
+    read_student_data,
     validate_student_data,
 )
 from uitnodigingsregel_benchmark.export import write_result
@@ -366,3 +367,15 @@ def test_reference_variable_must_be_a_numeric_feature():
     config["reference_variable"] = "Dropout"
     with pytest.raises(SettingsError, match="geen kolom met kenmerken"):
         run_benchmark_on_data(data, config)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252"])
+def test_read_student_data_reads_excel_encodings(tmp_path, encoding):
+    content = "Studentnummer;Opleiding;Dropout\n1;Coördinator;0\n2;Financiële administratie;1\n"
+    path = tmp_path / "data.csv"
+    path.write_bytes(content.encode(encoding))
+
+    for source in (path, path.read_bytes()):
+        data = read_student_data(source)
+        assert list(data.columns) == ["Studentnummer", "Opleiding", "Dropout"]
+        assert data["Opleiding"].tolist() == ["Coördinator", "Financiële administratie"]
