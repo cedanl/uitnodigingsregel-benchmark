@@ -181,10 +181,12 @@ st.write(
 with st.container(border=True):
     st.subheader("1. Kies je data")
     st.write(
-        "Een CSV-bestand met één rij per student, een kolom die aangeeft of de student is "
-        "uitgevallen (1) of niet (0), en de kenmerken van de student."
+        "Een CSV-, Excel- of Numbers-bestand met één rij per student, een kolom die "
+        "aangeeft of de student is uitgevallen (1) of niet (0), en de kenmerken van de student."
     )
-    uploaded = st.file_uploader("CSV-bestand", type=["csv"], label_visibility="collapsed")
+    uploaded = st.file_uploader(
+        "Databestand", type=["csv", "xlsx", "numbers"], label_visibility="collapsed"
+    )
     if uploaded is not None and st.session_state.upload_seen != uploaded.file_id:
         st.session_state.upload_seen = uploaded.file_id
         _use_data(uploaded.getvalue(), uploaded.name)

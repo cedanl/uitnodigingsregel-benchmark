@@ -21,6 +21,7 @@ from uitnodigingsregel_benchmark.dataset import (
     read_student_data,
     validate_student_data,
 )
+from uitnodigingsregel_benchmark.detect import detect_id_column
 from uitnodigingsregel_benchmark.export import (
     BENCHMARK_PCTS,
     build_result,
@@ -203,7 +204,7 @@ def run_benchmark(
     """Run the benchmark on one data file and write the result.
 
     Args:
-        train_path: Path to the CSV with known outcomes.
+        train_path: Path to the CSV, Excel or Numbers file with known outcomes.
         config: Settings from load_config().
         results_dir: Directory to write the result file.
         quick_mode: Whether the settings are those of quick mode; stated in the result.
@@ -218,7 +219,11 @@ def run_benchmark(
     print(f"Laden van data: {train_path}")
     if config["column_mapping"] is None:
         config = {**config, "column_mapping": load_mapping()}
-    result, local_names = run_benchmark_on_data(read_student_data(train_path), config, quick_mode)
+    data = read_student_data(train_path)
+    if config["id_column"] not in data.columns and (id_col := detect_id_column(data)):
+        print(f"Kolom met studentnummer: '{id_col}'.")
+        config = {**config, "id_column": id_col}
+    result, local_names = run_benchmark_on_data(data, config, quick_mode)
     own = [name for public, name in local_names.items() if is_own_name(public)]
     if own:
         print(

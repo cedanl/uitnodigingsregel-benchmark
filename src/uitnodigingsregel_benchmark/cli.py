@@ -66,7 +66,9 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(description="Run uitnodigingsregel benchmark")
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--train", help="Path to the CSV with known outcomes")
+    source.add_argument(
+        "--train", help="Path to the CSV, Excel or Numbers file with known outcomes"
+    )
     source.add_argument("--demo", action="store_true", help="Run on the synthetic demo data")
     parser.add_argument("--config", default="config.yaml", help="Path to the settings file")
     parser.add_argument("--results-dir", default="results", help="Output directory")

@@ -46,6 +46,12 @@ def test_detect_columns():
     assert detect_dropout_column(data.drop(columns="Dropout")) is None
 
 
+@pytest.mark.parametrize("name", ["StudentNr", "student_id", "Leerling nr.", "DeelnemerID"])
+def test_detect_id_column_variants(name):
+    data = _students().rename(columns={"Studentnummer": name})
+    assert detect_id_column(data) == name
+
+
 def test_suggest_variable_groups():
     data = _students()
     assert suggest_variable_groups(data, ["Dropout"]) == {"Niveau": ["Niveau_HAVO", "Niveau_MBO"]}

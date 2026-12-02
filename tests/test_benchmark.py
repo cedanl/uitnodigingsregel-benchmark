@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 import student_signal
 from conftest import make_result
+from numbers_parser import Document
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import Lasso
 from sklearn.model_selection import train_test_split
@@ -17,6 +18,7 @@ from uitnodigingsregel_benchmark.cli import main
 from uitnodigingsregel_benchmark.dataset import (
     DataValidationError,
     ensure_id_column,
+    read_student_data,
     validate_student_data,
 )
 from uitnodigingsregel_benchmark.export import write_result
@@ -366,3 +368,66 @@ def test_reference_variable_must_be_a_numeric_feature():
     config["reference_variable"] = "Dropout"
     with pytest.raises(SettingsError, match="geen kolom met kenmerken"):
         run_benchmark_on_data(data, config)
+
+
+STUDENT_ROWS = [
+    ["Studentnummer", "Opleiding", "Dropout"],
+    [1, "Coördinator", 0],
+    [2, "Financiële administratie", 1],
+]
+
+
+def _write_numbers(path):
+    doc = Document(num_header_cols=0)
+    table = doc.sheets[0].tables[0]
+    for r, row in enumerate(STUDENT_ROWS):
+        for c, value in enumerate(row):
+            table.write(r, c, value)
+    doc.save(path)
+
+
+def _write_student_file(path, kind):
+    if kind == "xlsx":
+        pd.DataFrame(STUDENT_ROWS[1:], columns=STUDENT_ROWS[0]).to_excel(path, index=False)
+    elif kind == "numbers":
+        _write_numbers(path)
+    else:
+        text = "\n".join(";".join(str(v) for v in row) for row in STUDENT_ROWS) + "\n"
+        path.write_bytes(text.encode(kind))
+
+
+@pytest.mark.parametrize("kind", ["utf-8", "utf-8-sig", "cp1252", "utf-16", "xlsx", "numbers"])
+def test_read_student_data_reads_csv_excel_and_numbers(tmp_path, kind):
+    path = tmp_path / "data"
+    _write_student_file(path, kind)
+
+    for source in (path, path.read_bytes()):
+        data = read_student_data(source)
+        assert list(data.columns) == STUDENT_ROWS[0]
+        assert data["Opleiding"].tolist() == ["Coördinator", "Financiële administratie"]
+        assert data["Dropout"].tolist() == [0, 1]
+        assert data["Dropout"].dtype == "int64"
+
+
+def test_read_student_data_reads_numbers_with_missing_text(tmp_path):
+    path = tmp_path / "data.csv"
+    path.write_text(
+        "Dropout;aanmelddagen;opleiding\n0;12;Zorg\n1;.;Techniek\n0; ;Zorg\n1;NA;.\n",
+        encoding="utf-8",
+    )
+    data = read_student_data(path)
+    assert data["aanmelddagen"].tolist()[0] == 12
+    assert data["aanmelddagen"].isna().tolist() == [False, True, True, True]
+    assert data["opleiding"].tolist() == ["Zorg", "Techniek", "Zorg", "."]
+
+
+def test_cli_recognises_student_number_column(tmp_path, monkeypatch):
+    if not DEMO_TRAIN.exists():
+        pytest.skip("Demo data niet aanwezig")
+    monkeypatch.chdir(tmp_path)
+    data = pd.read_csv(DEMO_TRAIN, sep="\t").rename(columns={"Studentnummer": "StudentNr"})
+    data.to_csv(tmp_path / "data.csv", index=False)
+    (tmp_path / "config.yaml").write_text("n_jobs: 1\n", encoding="utf-8")
+    assert main(["--train", "data.csv", "--quick"]) == 0
+    (result_file,) = (tmp_path / "results").glob("*.json")
+    assert "StudentNr" not in result_file.read_text(encoding="utf-8")

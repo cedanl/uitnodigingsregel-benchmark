@@ -3,7 +3,11 @@
 import pandas as pd
 
 DROPOUT_NAMES = ("dropout", "uitval", "uitgevallen", "uitvaller")
-ID_NAMES = ("studentnummer", "student_id", "studentid", "leerlingnummer", "deelnemernummer")
+ID_NAMES = tuple(
+    person + suffix
+    for person in ("student", "stud", "leerling", "deelnemer")
+    for suffix in ("nummer", "nr", "id")
+)
 COHORT_NAMES = ("cohort", "startjaar", "schooljaar", "studiejaar", "instroomjaar", "jaar")
 MAX_COHORTS = 15
 
@@ -12,8 +16,13 @@ def _is_binary(column: pd.Series) -> bool:
     return set(column.dropna().unique()) <= {0, 1}
 
 
+def _normalise(name: str) -> str:
+    """Lowercase and without spaces or punctuation: 'Student_Nr' and 'StudentNr' match."""
+    return "".join(ch for ch in str(name).lower() if ch.isalnum())
+
+
 def _first_match(columns: list[str], names: tuple[str, ...]) -> str | None:
-    lowered = {c.lower(): c for c in columns}
+    lowered = {_normalise(c): c for c in columns}
     for name in names:
         if name in lowered:
             return lowered[name]
@@ -31,7 +40,7 @@ def detect_dropout_column(data: pd.DataFrame) -> str | None:
 
 
 def detect_id_column(data: pd.DataFrame) -> str | None:
-    """Find the column with student numbers by its name."""
+    """Find the column with student numbers by its name, such as 'Studentnummer' or 'StudentNr'."""
     return _first_match(list(data.columns), ID_NAMES)
 
 

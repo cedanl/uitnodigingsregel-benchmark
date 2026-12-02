@@ -1,12 +1,19 @@
 """Read the student data and check that the benchmark can use it."""
 
+import codecs
 import io
+import tempfile
+import zipfile
 from pathlib import Path
 
 import pandas as pd
+from numbers_parser import Document
 
 MAX_LISTED_COLUMNS = 5
 ROW_NUMBER_ID = "rijnummer"
+ZIP_SIGNATURE = b"PK\x03\x04"
+# Text that stands for a missing value in exports from Excel, SPSS and databases
+MISSING_TEXT = {"na", "n/a", "nan", "null", "none", "nvt", "n.v.t.", "onbekend", "#n/a"}
 
 
 class DataValidationError(ValueError):
@@ -20,11 +27,79 @@ def _list_columns(columns: object) -> str:
     return f"{listed} en {extra} andere" if extra > 0 else listed
 
 
+def _decode(raw: bytes) -> str:
+    """Decode text in any encoding Excel or Numbers saves CSV in; never fails."""
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode("utf-16")
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            pass
+    return raw.decode("latin-1")
+
+
+def _read_numbers(raw: bytes) -> pd.DataFrame:
+    """Read the first table of a Numbers file; its first row holds the column names."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "data.numbers"
+        path.write_bytes(raw)
+        rows = Document(path).sheets[0].tables[0].rows(values_only=True)
+    return pd.DataFrame(rows[1:], columns=rows[0])
+
+
+def _whole_numbers_as_int(data: pd.DataFrame) -> pd.DataFrame:
+    """Turn float columns that only hold whole numbers into integers, as a CSV would give."""
+    for column in data.select_dtypes("float").columns:
+        values = data[column]
+        if values.notna().all() and (values % 1 == 0).all():
+            data[column] = values.astype("int64")
+    return data
+
+
+def _is_missing_text(value: object) -> bool:
+    text = str(value).strip()
+    return not any(ch.isalnum() for ch in text) or text.lower() in MISSING_TEXT
+
+
+def _numbers_with_missing_text(data: pd.DataFrame) -> pd.DataFrame:
+    """Read text columns that hold numbers plus placeholders such as '.' as number columns.
+
+    Without this, every value of such a column would become a variable of its own.
+    """
+    for column in data.columns:
+        if pd.api.types.is_numeric_dtype(data[column]):
+            continue
+        values = data[column].dropna()
+        missing = values.map(_is_missing_text)
+        numbers = pd.to_numeric(values[~missing], errors="coerce")
+        if missing.any() and len(numbers) and numbers.notna().all():
+            data[column] = pd.to_numeric(data[column].mask(data[column].map(_is_missing_text)))
+    return data
+
+
+def _parse(raw: bytes) -> pd.DataFrame:
+    """Read a CSV, Excel or Numbers file, recognised by its content rather than its name.
+
+    Spreadsheets often hold empty rows and columns around the table; these are dropped.
+    """
+    if not raw.startswith(ZIP_SIGNATURE):
+        return pd.read_csv(io.StringIO(_decode(raw)), sep=None, engine="python")
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        names = archive.namelist()
+    if any(name.endswith(".iwa") for name in names):
+        data = _read_numbers(raw)
+    else:
+        data = pd.read_excel(io.BytesIO(raw), engine="openpyxl")
+    data = data.dropna(how="all").dropna(axis=1, how="all")
+    return _whole_numbers_as_int(data.infer_objects())
+
+
 def read_student_data(source: str | Path | bytes) -> pd.DataFrame:
-    """Read a student CSV file; the separator is detected automatically.
+    """Read a student file: CSV (any separator and encoding), Excel (.xlsx) or Numbers.
 
     Args:
-        source: Path to the CSV file, or the raw content of an uploaded file.
+        source: Path to the file, or the raw content of an uploaded file.
 
     Returns:
         The data without duplicate rows.
@@ -33,19 +108,23 @@ def read_student_data(source: str | Path | bytes) -> pd.DataFrame:
         DataValidationError: If the file does not exist or cannot be read.
     """
     if isinstance(source, bytes):
-        name, buffer = "Het bestand", io.BytesIO(source)
+        name, raw = "Het bestand", source
     else:
         path = Path(source)
         if not path.exists():
             raise DataValidationError(
-                f"Het bestand {path} bestaat niet. Zet je CSV in data/01-raw/user_data/ "
+                f"Het bestand {path} bestaat niet. Zet je bestand in data/01-raw/user_data/ "
                 "en geef het pad op met --train, of gebruik --demo voor de demo-data."
             )
-        name, buffer = f"Het bestand {path}", path
+        name, raw = f"Het bestand {path}", path.read_bytes()
     try:
-        data = pd.read_csv(buffer, sep=None, engine="python")
-    except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as e:
-        raise DataValidationError(f"{name} kan niet worden gelezen als CSV ({e}).") from e
+        data = _parse(raw)
+    except Exception as e:
+        raise DataValidationError(
+            f"{name} kan niet worden gelezen ({e}). Gebruik een CSV-, Excel- (.xlsx) "
+            "of Numbers-bestand met de kolomnamen in de eerste rij."
+        ) from e
+    data = _numbers_with_missing_text(data)
     return data.drop_duplicates().reset_index(drop=True)
 
 
