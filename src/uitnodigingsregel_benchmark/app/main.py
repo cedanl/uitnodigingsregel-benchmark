@@ -24,23 +24,28 @@ from uitnodigingsregel_benchmark.detect import (
     suggest_variable_groups,
 )
 from uitnodigingsregel_benchmark.export import sanitize, write_result
+from uitnodigingsregel_benchmark.impact import resolve_variables
 from uitnodigingsregel_benchmark.models import MODELS
+from uitnodigingsregel_benchmark.references import is_summable
 from uitnodigingsregel_benchmark.report import (
     HELP_TEXTS,
     IMPACT_COLORS_TEXT,
     IMPACT_TEXT,
-    LOCAL_NAMES_TEXT,
     PRECISION_RECALL_TEXT,
     QUICK_TEXT,
     REFERENCE_LABEL,
     REFERENCE_TEXT,
     SPREAD_TEXT,
     STOPLIGHT_TEXT,
+    VARIABLES_TEXT,
     build_html_report,
     close_to_best,
     display_name,
+    excluded_text,
     reference_label,
     split_description,
+    used_variables,
+    variable_label,
     with_spread,
     within_spread,
 )
@@ -50,6 +55,7 @@ from uitnodigingsregel_benchmark.shared_variables import (
     SHARED_NAMES,
     load_mapping,
     match_columns,
+    merge_variable_groups,
     save_mapping,
 )
 
@@ -60,7 +66,8 @@ QUICK = "Snel"
 FULL = "Volledig"
 OWN = "(eigen variabele, niet in de lijst)"
 # Unauthorized absence is the rule an institution most often applies without a model
-REFERENCE_SUGGESTION = "absence_unauthorized"
+# Preferred reference: a total absence column, else the group of absence per week
+REFERENCE_SUGGESTIONS = ("absence_unauthorized", "Verzuim_ongeoorloofd_per_week")
 
 st.set_page_config(page_title="Uitnodigingsregel benchmark", page_icon="📊", layout="centered")
 st.markdown(APP_CSS, unsafe_allow_html=True)
@@ -73,6 +80,7 @@ for key in (
     "result_path",
     "comparison",
     "local_names",
+    "excluded",
     "warnings",
 ):
     st.session_state.setdefault(key, None)
@@ -131,7 +139,9 @@ def _result_table(result: dict, local_names: dict[str, str] | None) -> pd.DataFr
 
 def _impact_chart(entries: list[dict], local_names: dict[str, str]) -> alt.Chart:
     data = pd.DataFrame([e for e in entries if "precision_diff" in e])
-    data["variable"] = data["variable"].apply(lambda name: display_name(name, local_names))
+    data["variable"] = [
+        variable_label(e["variable"], e["columns"], local_names) for e in data.to_dict("records")
+    ]
     data["Effect"] = [
         "Binnen de spreiding"
         if within_spread(entry) or entry["precision_diff"] == 0
@@ -351,14 +361,27 @@ with st.container(border=True):
     if data_ok:
         numeric = [c for c in features if pd.api.types.is_numeric_dtype(data[c])]
         shared_names = match_columns(features, column_mapping)
-        suggested = next((c for c in numeric if shared_names[c] == REFERENCE_SUGGESTION), NONE)
+        groups = {
+            name: members
+            for name, members in resolve_variables(
+                features, merge_variable_groups(shared_names, variable_groups)
+            ).items()
+            if len(members) > 1 and is_summable(data, members)
+        }
+        options = [NONE, *numeric, *groups]
+        names = {**{c: shared_names[c] for c in numeric}, **{g: g for g in groups}}
+        suggested = next(
+            (o for s in REFERENCE_SUGGESTIONS for o in options[1:] if names[o] == s), NONE
+        )
         choice = st.selectbox(
             "Vergelijk met uitnodigen op één variabele (optioneel)",
-            [NONE, *numeric],
-            index=[NONE, *numeric].index(suggested),
+            options,
+            index=options.index(suggested),
+            format_func=lambda o: variable_label(o, groups.get(o), None),
             help="Een regel zonder model: de 20% studenten met de hoogste waarde op deze "
-            "variabele uitnodigen. Zo zie je wat een model meer oplevert. Willekeurig "
-            "uitnodigen staat er altijd bij.",
+            "variabele uitnodigen. Bij een groep telt de som van de kolommen, bijvoorbeeld "
+            "het verzuim over alle weken. Zo zie je wat een model meer oplevert. "
+            "Willekeurig uitnodigen staat er altijd bij.",
         )
         reference_variable = None if choice == NONE else choice
     start = st.button("Start benchmark", type="primary", disabled=not data_ok)
@@ -402,10 +425,17 @@ if start:
         else:
             st.session_state.result = result
             st.session_state.local_names = local_names
+            st.session_state.excluded = {
+                "Uitval": dropout_col,
+                "Studentnummer": id_col,
+                "Cohort": cohort_col,
+            }
             shared = sharing.fetch_shared_data()
             st.session_state.comparison = compare_with_shared(result, shared) if shared else None
             st.session_state.result_path.with_suffix(".html").write_text(
-                build_html_report(result, local_names, st.session_state.comparison),
+                build_html_report(
+                    result, local_names, st.session_state.comparison, st.session_state.excluded
+                ),
                 encoding="utf-8",
             )
 
@@ -462,6 +492,15 @@ with st.container(border=True):
     if result.get("references"):
         st.caption(REFERENCE_TEXT)
 
+with st.container(border=True):
+    st.subheader("Gebruikte variabelen")
+    st.caption(VARIABLES_TEXT)
+    st.dataframe(
+        pd.DataFrame(used_variables(result, local_names)), hide_index=True, width="stretch"
+    )
+    if not_used := excluded_text(st.session_state.excluded):
+        st.caption(not_used)
+
 if metadata["impact_measured"]:
     with st.container(border=True):
         st.subheader("Impact per variabele", help=IMPACT_COLORS_TEXT)
@@ -474,19 +513,6 @@ if metadata["impact_measured"]:
         st.caption(IMPACT_TEXT)
         if metadata["split"].get("repeats", 1) > 1:
             st.caption(SPREAD_TEXT)
-        if local_names:
-            with st.expander("Namen van je eigen kolommen in de uitkomst"):
-                st.caption(LOCAL_NAMES_TEXT)
-                st.dataframe(
-                    pd.DataFrame(
-                        [
-                            {"Naam in de uitkomst": public, "Je eigen kolom of groep": own}
-                            for public, own in local_names.items()
-                        ]
-                    ),
-                    hide_index=True,
-                    width="stretch",
-                )
 
 with st.container(border=True):
     st.subheader("Rapport en resultaatbestand")
@@ -497,7 +523,9 @@ with st.container(border=True):
     )
     st.download_button(
         "Download rapport",
-        data=build_html_report(result, local_names, st.session_state.comparison),
+        data=build_html_report(
+            result, local_names, st.session_state.comparison, st.session_state.excluded
+        ),
         file_name=result_path.with_suffix(".html").name,
         mime="text/html",
     )

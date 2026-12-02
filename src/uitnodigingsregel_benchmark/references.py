@@ -1,4 +1,8 @@
-"""Reference rules without a model: what inviting at random or on one variable achieves."""
+"""Reference rules without a model: what inviting at random or on one variable achieves.
+
+A variable is one column, or a group of columns such as absence per week; a group is
+scored by the sum of its columns.
+"""
 
 import numpy as np
 import pandas as pd
@@ -29,25 +33,50 @@ def random_reference(tests: list[pd.DataFrame], dropout_col: str) -> dict:
     }
 
 
-def check_reference_variable(data: pd.DataFrame, variable: str, excluded: list[str]) -> None:
-    """Check that a column can serve as the reference variable.
+def check_reference_variable(
+    data: pd.DataFrame, variable: str, columns: list[str], excluded: list[str]
+) -> None:
+    """Check that a column or group can serve as the reference variable.
+
+    Args:
+        data: Student data.
+        variable: Name of the column or group.
+        columns: Columns of the variable; one for a single column.
+        excluded: Columns that are not a feature (dropout and id column).
 
     Raises:
-        SettingsError: If the column is missing, not a feature or not numeric.
+        SettingsError: If a column is missing, not a feature or not numeric.
     """
-    if variable not in data.columns or variable in excluded:
-        raise SettingsError(f"De referentievariabele '{variable}' is geen kolom met kenmerken.")
-    if not pd.api.types.is_numeric_dtype(data[variable]):
-        raise SettingsError(
-            f"De referentievariabele '{variable}' moet een kolom met getallen zijn."
-        )
+    for column in columns:
+        if column not in data.columns or column in excluded:
+            raise SettingsError(f"De referentievariabele '{variable}' is geen kolom met kenmerken.")
+        if not pd.api.types.is_numeric_dtype(data[column]):
+            raise SettingsError(
+                f"De referentievariabele '{variable}' moet een kolom met getallen zijn."
+            )
 
 
-def _invite_on_variable(train: pd.DataFrame, test: pd.DataFrame, variable: str, dropout_col: str):
+def is_summable(data: pd.DataFrame, columns: list[str]) -> bool:
+    """Whether the sum of the columns means something, as for absence per week.
+
+    Columns with only 0 and 1, one per value of a variable, sum to 1 for everyone.
+    """
+    numeric = all(pd.api.types.is_numeric_dtype(data[c]) for c in columns)
+    return numeric and not all(set(data[c].dropna().unique()) <= {0, 1} for c in columns)
+
+
+def _score(data: pd.DataFrame, columns: list[str]) -> pd.Series:
+    return data[columns].sum(axis=1, min_count=1)
+
+
+def _invite_on_variable(
+    train: pd.DataFrame, test: pd.DataFrame, columns: list[str], dropout_col: str
+):
     # Direction from the training data: invite the highest or the lowest values first
-    correlation = train[variable].corr(train[dropout_col])
+    train_score = _score(train, columns)
+    correlation = train_score.corr(train[dropout_col])
     direction = -1.0 if correlation < 0 else 1.0
-    score = test[variable].fillna(train[variable].median()).to_numpy() * direction
+    score = _score(test, columns).fillna(train_score.median()).to_numpy() * direction
     # Equal values, such as many students without absence, are invited in random order
     tie_break = np.random.default_rng(RANDOM_STATE).random(len(test))
     order = np.lexsort((tie_break, -score))
@@ -58,7 +87,10 @@ def _invite_on_variable(train: pd.DataFrame, test: pd.DataFrame, variable: str, 
 
 
 def single_variable_reference(
-    splits: list[tuple[pd.DataFrame, pd.DataFrame]], variable: str, dropout_col: str
+    splits: list[tuple[pd.DataFrame, pd.DataFrame]],
+    variable: str,
+    columns: list[str],
+    dropout_col: str,
 ) -> dict:
     """Precision and recall when the 20% students with the highest risk on one variable is invited.
 
@@ -66,17 +98,20 @@ def single_variable_reference(
 
     Args:
         splits: Train and test set of each split.
-        variable: Column to invite on.
+        variable: Name of the column or group to invite on.
+        columns: Columns of the variable; a group is scored by their sum.
         dropout_col: Name of the dropout column.
 
     Returns:
-        Mean and spread over the splits, and the name of the variable.
+        Mean and spread over the splits, the name of the variable and, for a group,
+        its columns.
     """
-    per_split = [_invite_on_variable(train, test, variable, dropout_col) for train, test in splits]
+    per_split = [_invite_on_variable(train, test, columns, dropout_col) for train, test in splits]
     precision, precision_sd = _mean_sd([p for p, _ in per_split])
     recall, recall_sd = _mean_sd([r for _, r in per_split])
     return {
         "variable": variable,
+        **({"columns": columns} if columns != [variable] else {}),
         "precision": precision,
         "recall": recall,
         "precision_sd": precision_sd,

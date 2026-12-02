@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 import student_signal
@@ -14,6 +15,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import Lasso
 from sklearn.model_selection import train_test_split
 
+from uitnodigingsregel_benchmark.check import check_result
 from uitnodigingsregel_benchmark.cli import main
 from uitnodigingsregel_benchmark.dataset import (
     DataValidationError,
@@ -24,6 +26,7 @@ from uitnodigingsregel_benchmark.dataset import (
 from uitnodigingsregel_benchmark.export import write_result
 from uitnodigingsregel_benchmark.features import extract_feature_importance
 from uitnodigingsregel_benchmark.impact import resolve_variables
+from uitnodigingsregel_benchmark.references import is_summable
 from uitnodigingsregel_benchmark.runner import run_benchmark_on_data, select_models
 from uitnodigingsregel_benchmark.settings import DEFAULTS, SettingsError, load_config
 from uitnodigingsregel_benchmark.split import split_train_test
@@ -356,6 +359,32 @@ def test_references_for_random_and_one_variable():
     assert evaluation["precision_vs_random"] == pytest.approx(
         evaluation["precision"] - 50.0, abs=0.1
     )
+
+
+def test_reference_on_a_group_uses_the_sum_of_its_columns():
+    data = _students([2021] * 100)
+    # Each week alone is noise; only the total over the weeks predicts dropout
+    rng = np.random.default_rng(0)
+    week1 = rng.integers(0, 3, len(data))
+    data["Week1"] = week1
+    data["Week2"] = data["Dropout"] * 4 - week1 + 2
+    config = {**load_config("geen.yaml"), "n_jobs": 1, "models": ["Lasso"], "n_iter": 2}
+    config.update({"cv_folds": 2, "repeats": 1})
+    config["reference_variable"] = "Verzuim_ongeoorloofd_per_week"
+    config["column_mapping"] = {"Week1": "Total_verzuimW1_unap", "Week2": "Total_verzuimW2_unap"}
+    result, _ = run_benchmark_on_data(data, config)
+
+    single = result["references"]["single_variable"]
+    assert single["variable"] == "Verzuim_ongeoorloofd_per_week"
+    assert single["columns"] == ["Total_verzuimW1_unap", "Total_verzuimW2_unap"]
+    assert single["precision"] == 100.0
+    check_result(result)  # raises if a name is not shared or neutral
+
+
+def test_is_summable():
+    data = pd.DataFrame({"W1": [0, 2], "W2": [1, 0], "HAVO": [1, 0], "MBO": [0, 1]})
+    assert is_summable(data, ["W1", "W2"])
+    assert not is_summable(data, ["HAVO", "MBO"])
 
 
 def test_reference_variable_must_be_a_numeric_feature():

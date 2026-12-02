@@ -236,7 +236,14 @@ def run_benchmark(
     shared = sharing.fetch_shared_data()
     comparison = compare_with_shared(result, shared) if shared else None
     report_path = path.with_suffix(".html")
-    report_path.write_text(build_html_report(result, local_names, comparison), encoding="utf-8")
+    excluded = {
+        "Uitval": config["dropout_column"],
+        "Studentnummer": config["id_column"] if config["id_column"] in data.columns else None,
+        "Cohort": config["cohort_column"] if config["cohort_column"] in data.columns else None,
+    }
+    report_path.write_text(
+        build_html_report(result, local_names, comparison, excluded), encoding="utf-8"
+    )
     print(f"\nBenchmark resultaat opgeslagen: {path}")
     print(f"Rapport opgeslagen: {report_path}")
     return path
@@ -301,17 +308,20 @@ def run_benchmark_on_data(
     split_info["repeats"] = len(splits)
 
     feature_columns = [c for c in train_split.columns if c not in (dropout_col, id_col)]
-    reference_variable = config["reference_variable"]
-    if reference_variable:
-        check_reference_variable(train_split, reference_variable, [dropout_col, id_col])
     linked = match_columns(feature_columns, config["column_mapping"])
+    groups = merge_variable_groups(linked, config["variable_groups"])
+    reference_variable = config["reference_variable"]
+    reference_columns = [reference_variable]
+    if reference_variable:
+        reference_columns = resolve_variables(feature_columns, groups).get(
+            reference_variable, [reference_variable]
+        )
+        check_reference_variable(
+            train_split, reference_variable, reference_columns, [dropout_col, id_col]
+        )
     variables = None
     if config["impact"]:
-        variables = resolve_variables(
-            feature_columns,
-            merge_variable_groups(linked, config["variable_groups"]),
-            config["impact_variables"],
-        )
+        variables = resolve_variables(feature_columns, groups, config["impact_variables"])
 
     n_steps = 1 + len(models) + (len(splits) - 1) + len(variables or []) * len(splits)
     steps_done = 0
@@ -338,6 +348,11 @@ def run_benchmark_on_data(
         "dropout_rate_train": round(float(prepared.y_train.mean()), 3),
         "dropout_rate_test": round(float(prepared.pred_df[dropout_col].mean()), 3),
         "features_available": list(prepared.X_train.columns),
+        "variable_groups": [
+            {"variable": name, "columns": columns}
+            for name, columns in resolve_variables(feature_columns, groups).items()
+            if len(columns) > 1
+        ],
         "run_date": datetime.now().strftime("%Y-%m-%d"),
         "student_signal_version": version("student_signal"),
         "benchmark_version": version("uitnodigingsregel-benchmark"),
@@ -399,7 +414,7 @@ def run_benchmark_on_data(
     references = {"random": random_reference([test for _, test in splits], dropout_col)}
     if reference_variable:
         references["single_variable"] = single_variable_reference(
-            splits, reference_variable, dropout_col
+            splits, reference_variable, reference_columns, dropout_col
         )
 
     dropout_rate_pct = metadata["dropout_rate_train"] * 100
