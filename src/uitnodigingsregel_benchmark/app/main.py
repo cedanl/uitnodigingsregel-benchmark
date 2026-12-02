@@ -24,7 +24,9 @@ from uitnodigingsregel_benchmark.detect import (
     suggest_variable_groups,
 )
 from uitnodigingsregel_benchmark.export import sanitize, write_result
+from uitnodigingsregel_benchmark.impact import resolve_variables
 from uitnodigingsregel_benchmark.models import MODELS
+from uitnodigingsregel_benchmark.references import is_summable
 from uitnodigingsregel_benchmark.report import (
     HELP_TEXTS,
     IMPACT_COLORS_TEXT,
@@ -41,6 +43,7 @@ from uitnodigingsregel_benchmark.report import (
     display_name,
     reference_label,
     split_description,
+    variable_label,
     with_spread,
     within_spread,
 )
@@ -50,6 +53,7 @@ from uitnodigingsregel_benchmark.shared_variables import (
     SHARED_NAMES,
     load_mapping,
     match_columns,
+    merge_variable_groups,
     save_mapping,
 )
 
@@ -60,7 +64,8 @@ QUICK = "Snel"
 FULL = "Volledig"
 OWN = "(eigen variabele, niet in de lijst)"
 # Unauthorized absence is the rule an institution most often applies without a model
-REFERENCE_SUGGESTION = "absence_unauthorized"
+# Preferred reference: a total absence column, else the group of absence per week
+REFERENCE_SUGGESTIONS = ("absence_unauthorized", "Verzuim_ongeoorloofd_per_week")
 
 st.set_page_config(page_title="Uitnodigingsregel benchmark", page_icon="📊", layout="centered")
 st.markdown(APP_CSS, unsafe_allow_html=True)
@@ -131,7 +136,9 @@ def _result_table(result: dict, local_names: dict[str, str] | None) -> pd.DataFr
 
 def _impact_chart(entries: list[dict], local_names: dict[str, str]) -> alt.Chart:
     data = pd.DataFrame([e for e in entries if "precision_diff" in e])
-    data["variable"] = data["variable"].apply(lambda name: display_name(name, local_names))
+    data["variable"] = [
+        variable_label(e["variable"], e["columns"], local_names) for e in data.to_dict("records")
+    ]
     data["Effect"] = [
         "Binnen de spreiding"
         if within_spread(entry) or entry["precision_diff"] == 0
@@ -351,14 +358,27 @@ with st.container(border=True):
     if data_ok:
         numeric = [c for c in features if pd.api.types.is_numeric_dtype(data[c])]
         shared_names = match_columns(features, column_mapping)
-        suggested = next((c for c in numeric if shared_names[c] == REFERENCE_SUGGESTION), NONE)
+        groups = {
+            name: members
+            for name, members in resolve_variables(
+                features, merge_variable_groups(shared_names, variable_groups)
+            ).items()
+            if len(members) > 1 and is_summable(data, members)
+        }
+        options = [NONE, *numeric, *groups]
+        names = {**{c: shared_names[c] for c in numeric}, **{g: g for g in groups}}
+        suggested = next(
+            (o for s in REFERENCE_SUGGESTIONS for o in options[1:] if names[o] == s), NONE
+        )
         choice = st.selectbox(
             "Vergelijk met uitnodigen op één variabele (optioneel)",
-            [NONE, *numeric],
-            index=[NONE, *numeric].index(suggested),
+            options,
+            index=options.index(suggested),
+            format_func=lambda o: variable_label(o, groups.get(o), None),
             help="Een regel zonder model: de 20% studenten met de hoogste waarde op deze "
-            "variabele uitnodigen. Zo zie je wat een model meer oplevert. Willekeurig "
-            "uitnodigen staat er altijd bij.",
+            "variabele uitnodigen. Bij een groep telt de som van de kolommen, bijvoorbeeld "
+            "het verzuim over alle weken. Zo zie je wat een model meer oplevert. "
+            "Willekeurig uitnodigen staat er altijd bij.",
         )
         reference_variable = None if choice == NONE else choice
     start = st.button("Start benchmark", type="primary", disabled=not data_ok)

@@ -182,7 +182,10 @@ def apply_shared_names(result: dict, names: dict[str, str]) -> dict[str, str]:
             entry["columns"] = [column_name(c) for c in entry["columns"]]
     single_variable = result.get("references", {}).get("single_variable")
     if single_variable:
-        single_variable["variable"] = column_name(single_variable["variable"])
+        columns = single_variable.get("columns", [single_variable["variable"]])
+        single_variable["variable"] = variable_name(single_variable["variable"], columns)
+        if "columns" in single_variable:
+            single_variable["columns"] = [column_name(c) for c in columns]
     metadata["n_own_variables"] = sum(
         1 for name in metadata["features_available"] if is_own_name(name)
     )

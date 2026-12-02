@@ -100,6 +100,14 @@ def display_name(name: str, local_names: dict[str, str] | None) -> str:
     return name
 
 
+def variable_label(name: str, columns: list[str] | None, local_names: dict[str, str] | None) -> str:
+    """Name of a variable as shown to the user; a group states how many columns it joins."""
+    label = display_name(name, local_names)
+    if columns and len(columns) > 1:
+        return f"{label} ({len(columns)} kolommen samen)"
+    return label
+
+
 def within_spread(entry: dict) -> bool:
     """Whether the impact of a variable is not distinguishable from chance over the splits."""
     spread = entry.get("precision_diff_sd") or 0
@@ -156,7 +164,8 @@ def reference_label(key: str, reference: dict, local_names: dict[str, str] | Non
     """Name of a reference rule as shown to the user."""
     if key == "random":
         return "Willekeurig uitnodigen"
-    return f"Uitnodigen op {display_name(reference['variable'], local_names)}"
+    label = variable_label(reference["variable"], reference.get("columns"), local_names)
+    return f"Uitnodigen op {label}"
 
 
 def _reference_rows(result: dict, local_names: dict[str, str] | None) -> str:
@@ -236,8 +245,9 @@ def _impact_bars(entries: list[dict], local_names: dict[str, str] | None = None)
         right = f'<div class="bar" style="width:{width:.1f}%;background:{right_color}"></div>'
         spread = entry.get("precision_diff_sd")
         value = f"{diff:+.1f}" + (f" ± {spread:.1f}" if spread else "")
+        label = variable_label(entry["variable"], entry["columns"], local_names)
         rows.append(
-            f'<tr><td class="name">{escape(display_name(entry["variable"], local_names))}</td>'
+            f'<tr><td class="name">{escape(label)}</td>'
             f'<td><div class="track"><div class="half left">{left if diff < 0 else ""}</div>'
             f'<div class="half">{right if diff > 0 else ""}</div></div></td>'
             f'<td class="value">{value}</td></tr>'

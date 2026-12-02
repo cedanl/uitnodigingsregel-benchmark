@@ -37,10 +37,14 @@ class ResultError(ValueError):
 def _unknown_names(result: dict) -> list[str]:
     """Names in the result that are neither shared nor neutral, such as own column names."""
     columns: set[str] = set(result["metadata"]["features_available"])
+    variables: set[str] = set()
     single_variable = result.get("references", {}).get("single_variable")
     if single_variable:
-        columns.add(single_variable["variable"])
-    variables: set[str] = set()
+        if "columns" in single_variable:
+            variables.add(single_variable["variable"])
+            columns |= set(single_variable["columns"])
+        else:
+            columns.add(single_variable["variable"])
     for model in result["models"].values():
         columns |= {e["feature"] for e in model.get("feature_importance", [])}
         for entry in model.get("variable_impact", []):

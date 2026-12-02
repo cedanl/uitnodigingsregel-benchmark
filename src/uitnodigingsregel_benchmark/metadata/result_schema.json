@@ -14,6 +14,7 @@
       "required": ["precision", "recall"],
       "properties": {
         "variable": {"$ref": "#/$defs/name"},
+        "columns": {"type": "array", "items": {"$ref": "#/$defs/name"}, "minItems": 2},
         "precision": {"type": "number"},
         "recall": {"type": "number"},
         "precision_sd": {"type": "number", "minimum": 0},

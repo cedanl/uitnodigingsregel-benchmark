@@ -164,7 +164,7 @@ Alle instellingen staan in `config.yaml`, met uitleg per regel. Er hoeven geen P
 | `repeats` | Aantal keren dat de willekeurige splitsing wordt herhaald (zie hieronder) | 5 (snel: 1) |
 | `n_jobs` | Aantal processen tegelijk; zet op 2 als het geheugen volraakt | alle kernen |
 | `impact`, `impact_variables`, `variable_groups` | Impact per variabele (zie hieronder) | uit |
-| `reference_variable` | Kolom voor de referentie "uitnodigen op één variabele", bijvoorbeeld `absence_unauthorized` | geen |
+| `reference_variable` | Kolom of groep voor de referentie "uitnodigen op één variabele", bijvoorbeeld `absence_unauthorized` of `Verzuim_ongeoorloofd_per_week` (som van de weken) | geen |
 | `column_mapping` | Eigen kolom gekoppeld aan een gedeelde variabele, bijvoorbeeld `{Leeftijd: StudentAge}`. Zonder deze instelling leest de commandoregel `koppeling.json` uit de app | geen |
 
 ## Toetsen op een later cohort
