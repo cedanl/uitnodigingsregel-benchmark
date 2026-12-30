@@ -10,7 +10,6 @@ import numpy as np
 import pandas as pd
 import student_signal
 from sklearn.base import clone
-from sklearn.model_selection import RandomizedSearchCV, StratifiedKFold
 from student_signal.evaluate import get_stoplight_evaluation, prepare_model_predictions
 
 from uitnodigingsregel_benchmark import sharing
@@ -37,6 +36,7 @@ from uitnodigingsregel_benchmark.references import (
     single_variable_reference,
 )
 from uitnodigingsregel_benchmark.report import build_html_report
+from uitnodigingsregel_benchmark.search import RANDOM_STATE, fit_within_time
 from uitnodigingsregel_benchmark.settings import SettingsError
 from uitnodigingsregel_benchmark.shared_variables import (
     apply_shared_names,
@@ -47,8 +47,6 @@ from uitnodigingsregel_benchmark.shared_variables import (
     public_names,
 )
 from uitnodigingsregel_benchmark.split import SPLIT_COHORT, split_train_test
-
-RANDOM_STATE = 42
 
 
 def _r2(y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -86,30 +84,6 @@ def _compute_metrics(
 def _precision_at(curve: list[dict], pct: int) -> tuple[float, float]:
     match = next((p for p in curve if p["pct"] == pct), None)
     return (match["precision"], match["recall"]) if match else (0.0, 0.0)
-
-
-def _fit_with_gridsearch(
-    estimator: Any,
-    param_grid: dict,
-    X_train: pd.DataFrame,
-    y_train: pd.Series,
-    config: dict,
-) -> tuple[Any, dict]:
-    """Fit estimator with RandomizedSearchCV. Returns (best_estimator, best_params)."""
-    scoring = "roc_auc" if hasattr(estimator, "predict_proba") else "neg_mean_squared_error"
-    cv = StratifiedKFold(n_splits=config["cv_folds"], shuffle=True, random_state=RANDOM_STATE)
-    search = RandomizedSearchCV(
-        estimator,
-        param_grid,
-        n_iter=config["n_iter"],
-        cv=cv,
-        scoring=scoring,
-        random_state=RANDOM_STATE,
-        n_jobs=config["n_jobs"],
-        refit=True,
-    )
-    search.fit(X_train, y_train)
-    return search.best_estimator_, search.best_params_
 
 
 def _prepare(train: pd.DataFrame, test: pd.DataFrame, dropout_col: str, id_col: str):
@@ -359,28 +333,32 @@ def run_benchmark_on_data(
         "format_version": FORMAT_VERSION,
         "cv_folds": config["cv_folds"],
         "n_iter_search": config["n_iter"],
+        "max_minutes_per_model": config["max_minutes_per_model"],
     }
 
     model_results = {}
     # Per split: model name mapped to (fitted estimator, uses scaled data)
     fitted: list[dict[str, tuple[Any, bool]]] = [{}]
     curves: dict[str, list[list[dict]]] = {}
+    skipped: list[str] = []
+    limit = config["max_minutes_per_model"]
     for name, model_cfg in models.items():
         estimator = model_cfg["estimator"]
         use_scaled = model_cfg["use_scaled"]
         param_grid = model_cfg.get("param_grid", {})
 
-        report(f"Model trainen: {name}")
-        print(f"Trainen: {name} (gridsearch {config['n_iter']} iteraties)...")
+        report(f"Model trainen: {name} (hooguit {limit:g} minuten)")
+        print(
+            f"Trainen: {name} (gridsearch {config['n_iter']} iteraties, hooguit {limit:g} min)..."
+        )
         X_train = prepared.X_train_scaled if use_scaled else prepared.X_train
 
-        if param_grid:
-            best_estimator, best_params = _fit_with_gridsearch(
-                estimator, param_grid, X_train, prepared.y_train, config
-            )
-        else:
-            estimator.fit(X_train, prepared.y_train)
-            best_estimator, best_params = estimator, {}
+        fit = fit_within_time(name, estimator, param_grid, X_train, prepared.y_train, config)
+        if fit is None:
+            print(f"  {name} overgeslagen: duurde langer dan {limit:g} minuten.")
+            skipped.append(name)
+            continue
+        best_estimator, best_params = fit
 
         curves[name] = [_curve(best_estimator, prepared, use_scaled, dropout_col, name)]
         X_val = (prepared.pred_df_scaled if use_scaled else prepared.pred_df).drop(
@@ -398,6 +376,14 @@ def run_benchmark_on_data(
             **metrics,
         }
         fitted[0][name] = (best_estimator, use_scaled)
+
+    metadata["skipped_models"] = skipped
+    if not model_results:
+        raise SettingsError(
+            f"Elk model duurde langer dan {limit:g} minuten en is "
+            "overgeslagen. Kies de snelle modus, of zet max_minutes_per_model in config.yaml "
+            "hoger."
+        )
 
     # The other splits reuse the settings found in the search on the first split
     for number, (train, test) in enumerate(splits[1:], start=2):

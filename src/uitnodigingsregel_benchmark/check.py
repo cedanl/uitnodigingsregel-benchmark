@@ -62,6 +62,18 @@ def _unknown_names(result: dict) -> list[str]:
     return sorted(unknown)
 
 
+def describe_skipped(metadata: dict) -> str | None:
+    """Message about the models skipped for the time limit, or None if none were."""
+    skipped = metadata.get("skipped_models")
+    if not skipped:
+        return None
+    return (
+        f"Overgeslagen: {', '.join(skipped)}. Het zoeken naar de beste instellingen duurde "
+        f"langer dan {metadata['max_minutes_per_model']:g} minuten. De uitkomst gaat over de "
+        "andere modellen."
+    )
+
+
 def check_result(result: dict) -> list[str]:
     """Check that a result can be shared.
 
@@ -96,8 +108,8 @@ def check_result(result: dict) -> list[str]:
             f"{', '.join(unknown[:10])}. Maak het bestand opnieuw met de laatste versie."
         )
 
-    warnings = []
     metadata = result["metadata"]
+    warnings = [text] if (text := describe_skipped(metadata)) else []
     n_dropouts = round(metadata["n_test"] * metadata["dropout_rate_test"])
     if n_dropouts < MIN_TEST_DROPOUTS:
         warnings.append(

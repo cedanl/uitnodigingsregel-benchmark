@@ -23,6 +23,7 @@ Python 3.13, student-signal, scikit-learn, pandas, Streamlit.
 │   ├── split.py                     ← train/test split: by cohort when possible, else random
 │   ├── models.py                    ← algorithm registry
 │   ├── runner.py                    ← trains the models and assembles the result (used by app and CLI)
+│   ├── search.py                    ← parameter search per model in a separate process, skipped after max_minutes_per_model
 │   ├── features.py                  ← full feature importance extraction
 │   ├── impact.py                    ← impact per variable: retrain without it and compare (--impact)
 │   ├── export.py                    ← builds standardized JSON output
@@ -60,6 +61,8 @@ The app is the primary interface: a feature for institutions must work there, no
 Sharing: an institution mails its result file to its CEDA contact (no upload folder), CEDA adds it to `results/` via a pull request, and the `Overview` workflow publishes the collective overview on GitHub Pages together with `shared_results.json`, which the app downloads for the comparison. The app never uploads anything. Quick runs and demo results do not count (`aggregate.is_shareable`).
 
 Shared names: `run_benchmark_on_data` returns `(result, local_names)`. The result holds only names from `metadata/variabelen.yaml` or `eigen_variabele_N`/`eigen_groep_N`; `local_names` maps those back to the institution's own names and is only shown in the app and the HTML report, never written to the JSON. Own variables are left out of the collective overview.
+
+Time limit: each model's parameter search runs as `python -m uitnodigingsregel_benchmark.search` (not multiprocessing, which would re-run the Streamlit app as main module). After `max_minutes_per_model` (default 15) the process and its workers are killed, the model is left out and listed in `metadata.skipped_models`.
 
 Repeated splits: a random split runs `repeats` times (default 5, quick 1). The parameter search runs once on the first split; other splits refit clones with the found settings. `evaluation` and `variable_impact` hold the mean over splits plus `*_sd`. A cohort split is never repeated.
 

@@ -5,6 +5,7 @@ from html import escape
 
 from student_signal.evaluate import get_stoplight_evaluation
 
+from uitnodigingsregel_benchmark.check import describe_skipped
 from uitnodigingsregel_benchmark.shared_variables import is_own_name
 
 # Shown in the app and in the report; ** marks bold text
@@ -341,6 +342,8 @@ def build_html_report(
     ]
     if metadata.get("quick_mode"):
         parts.append(f'<p class="warning">{escape(QUICK_TEXT)}</p>')
+    if skipped := describe_skipped(metadata):
+        parts.append(f'<p class="warning">{escape(skipped)}</p>')
 
     parts += [
         "<h2>Uitkomst</h2>",
