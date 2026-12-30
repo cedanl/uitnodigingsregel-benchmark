@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import psutil
 import pytest
 import student_signal
 from conftest import make_result
@@ -15,6 +16,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import Lasso
 from sklearn.model_selection import train_test_split
 
+from uitnodigingsregel_benchmark import runner
 from uitnodigingsregel_benchmark.check import check_result
 from uitnodigingsregel_benchmark.cli import main
 from uitnodigingsregel_benchmark.dataset import (
@@ -24,10 +26,15 @@ from uitnodigingsregel_benchmark.dataset import (
     validate_student_data,
 )
 from uitnodigingsregel_benchmark.export import write_result
-from uitnodigingsregel_benchmark.features import extract_feature_importance
+from uitnodigingsregel_benchmark.features import (
+    MAX_PERTURBATION_ROWS,
+    extract_feature_importance,
+    get_importance_sample_size,
+)
 from uitnodigingsregel_benchmark.impact import resolve_variables
 from uitnodigingsregel_benchmark.references import is_summable
 from uitnodigingsregel_benchmark.runner import run_benchmark_on_data, select_models
+from uitnodigingsregel_benchmark.search import fit_within_time
 from uitnodigingsregel_benchmark.settings import DEFAULTS, SettingsError, load_config
 from uitnodigingsregel_benchmark.split import split_train_test
 
@@ -460,3 +467,70 @@ def test_cli_recognises_student_number_column(tmp_path, monkeypatch):
     assert main(["--train", "data.csv", "--quick"]) == 0
     (result_file,) = (tmp_path / "results").glob("*.json")
     assert "StudentNr" not in result_file.read_text(encoding="utf-8")
+
+
+def test_search_returns_within_the_time_limit():
+    data = _students([2021] * 40)
+    X, y = data[["Leeftijd", "Cohort"]], data["Dropout"]
+    config = {**load_config("geen.yaml"), "n_jobs": 1, "n_iter": 2, "cv_folds": 2}
+    model, params = fit_within_time("Lasso", Lasso(), {"alpha": [0.1, 0.5]}, X, y, config)
+    assert params["alpha"] in (0.1, 0.5)
+    assert model.predict(X).shape == (40,)
+
+
+def test_search_past_the_time_limit_is_stopped():
+    data = _students([2021] * 40)
+    X, y = data[["Leeftijd", "Cohort"]], data["Dropout"]
+    config = {**load_config("geen.yaml"), "n_jobs": 2, "max_minutes_per_model": 0.001}
+    assert fit_within_time("Lasso", Lasso(), {"alpha": [0.1]}, X, y, config) is None
+    searches = [
+        p
+        for p in psutil.process_iter(["cmdline"])
+        if "uitnodigingsregel_benchmark.search" in (p.info["cmdline"] or [])
+    ]
+    assert searches == []
+
+
+def test_model_past_the_time_limit_is_skipped(monkeypatch):
+    fit = runner.fit_within_time
+    monkeypatch.setattr(
+        runner,
+        "fit_within_time",
+        lambda name, *args: None if name == "Logistic Regression" else fit(name, *args),
+    )
+    config = {**load_config("geen.yaml"), "n_jobs": 1, "n_iter": 2, "cv_folds": 2}
+    config.update({"models": ["Lasso", "Logistic Regression"], "repeats": 2})
+    result, _ = run_benchmark_on_data(_students([2021] * 100), config)
+
+    assert list(result["models"]) == ["Lasso"]
+    assert result["metadata"]["skipped_models"] == ["Logistic Regression"]
+    assert any("Overgeslagen: Logistic Regression" in w for w in check_result(result))
+
+
+def test_all_models_past_the_time_limit(monkeypatch):
+    monkeypatch.setattr(runner, "fit_within_time", lambda *args: None)
+    config = {**load_config("geen.yaml"), "n_jobs": 1, "models": ["Lasso"], "repeats": 1}
+    with pytest.raises(SettingsError, match="langer dan 15 minuten"):
+        run_benchmark_on_data(_students([2021] * 100), config)
+
+
+def test_perturbation_importance_uses_a_sample():
+    class CountingModel:
+        """Model without built-in importance that records how many rows it predicts."""
+
+        rows: list[int] = []
+
+        def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
+            self.rows.append(len(X))
+            return np.column_stack([1 - X["a"] / 10, X["a"] / 10])
+
+    n = MAX_PERTURBATION_ROWS + 500
+    X = pd.DataFrame({"a": np.arange(n) % 10, "b": np.ones(n)})
+    prepared = type("Prepared", (), {"X_train": X})()
+    model = CountingModel()
+    result = extract_feature_importance(model, prepared)
+    assert set(model.rows) == {MAX_PERTURBATION_ROWS}
+    assert get_importance_sample_size(model, n) == MAX_PERTURBATION_ROWS
+    assert get_importance_sample_size(model, MAX_PERTURBATION_ROWS) is None
+    assert get_importance_sample_size(Lasso().fit(X, X["a"]), n) is None
+    assert result[0]["feature"] == "a"

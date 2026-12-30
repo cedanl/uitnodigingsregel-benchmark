@@ -17,6 +17,7 @@ DEFAULTS: dict = {
     "test_size": 0.2,
     "repeats": 5,
     "n_jobs": -1,
+    "max_minutes_per_model": 15,
     "impact": False,
     "impact_variables": None,
     "variable_groups": None,

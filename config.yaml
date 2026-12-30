@@ -36,6 +36,10 @@ test_size: 0.2
 # als de computer vastloopt of het geheugen volraakt.
 n_jobs: -1
 
+# Maximale tijd in minuten voor het zoeken naar de beste instellingen van één model.
+# Duurt het langer, dan wordt dat model overgeslagen en gaat de benchmark verder.
+max_minutes_per_model: 15
+
 # Impact per variabele meten: elk model wordt opnieuw getraind zonder één variabele,
 # en het verschil in precisie en recall bij 20% uitgenodigde studenten wordt opgeslagen.
 # De run duurt hierdoor langer. Ook aan te zetten met --impact.
