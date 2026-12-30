@@ -27,7 +27,10 @@ from uitnodigingsregel_benchmark.export import (
     extract_precision_recall_curve,
     write_result,
 )
-from uitnodigingsregel_benchmark.features import extract_feature_importance
+from uitnodigingsregel_benchmark.features import (
+    extract_feature_importance,
+    get_importance_sample_size,
+)
 from uitnodigingsregel_benchmark.impact import measure_variable_impact, resolve_variables
 from uitnodigingsregel_benchmark.models import MODELS
 from uitnodigingsregel_benchmark.references import (
@@ -368,13 +371,17 @@ def run_benchmark_on_data(
             best_estimator, X_train, prepared.y_train, X_val, prepared.pred_df[dropout_col]
         )
 
-        print(f"  Feature importance berekenen voor {name}...")
+        sample_size = get_importance_sample_size(best_estimator, len(X_train))
+        sample_note = f" (steekproef van {sample_size} studenten)" if sample_size else ""
+        print(f"  Feature importance berekenen voor {name}{sample_note}...")
         importance = extract_feature_importance(best_estimator, prepared, use_scaled, dropout_col)
         model_results[name] = {
             "best_params": best_params,
             "feature_importance": importance,
             **metrics,
         }
+        if sample_size:
+            model_results[name]["feature_importance_sample"] = sample_size
         fitted[0][name] = (best_estimator, use_scaled)
 
     metadata["skipped_models"] = skipped

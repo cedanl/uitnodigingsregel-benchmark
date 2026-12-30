@@ -64,6 +64,8 @@ Shared names: `run_benchmark_on_data` returns `(result, local_names)`. The resul
 
 Time limit: each model's parameter search runs as `python -m uitnodigingsregel_benchmark.search` (not multiprocessing, which would re-run the Streamlit app as main module). After `max_minutes_per_model` (default 15) the process and its workers are killed, the model is left out and listed in `metadata.skipped_models`.
 
+Feature importance: models without built-in importance (SVM, Hist Gradient Boosting) use perturbation importance on a random sample of `features.MAX_PERTURBATION_ROWS` (2000) training rows; the result then holds `feature_importance_sample` for that model.
+
 Repeated splits: a random split runs `repeats` times (default 5, quick 1). The parameter search runs once on the first split; other splits refit clones with the found settings. `evaluation` and `variable_impact` hold the mean over splits plus `*_sd`. A cohort split is never repeated.
 
 Result format: `write_result` runs `check.check_result` and writes nothing if it fails. Changing the result structure means updating `metadata/result_schema.json`, and raising `check.FORMAT_VERSION` when old files can no longer be read the same way. CI checks every `results/*.json`.

@@ -26,7 +26,11 @@ from uitnodigingsregel_benchmark.dataset import (
     validate_student_data,
 )
 from uitnodigingsregel_benchmark.export import write_result
-from uitnodigingsregel_benchmark.features import extract_feature_importance
+from uitnodigingsregel_benchmark.features import (
+    MAX_PERTURBATION_ROWS,
+    extract_feature_importance,
+    get_importance_sample_size,
+)
 from uitnodigingsregel_benchmark.impact import resolve_variables
 from uitnodigingsregel_benchmark.references import is_summable
 from uitnodigingsregel_benchmark.runner import run_benchmark_on_data, select_models
@@ -508,3 +512,25 @@ def test_all_models_past_the_time_limit(monkeypatch):
     config = {**load_config("geen.yaml"), "n_jobs": 1, "models": ["Lasso"], "repeats": 1}
     with pytest.raises(SettingsError, match="langer dan 15 minuten"):
         run_benchmark_on_data(_students([2021] * 100), config)
+
+
+def test_perturbation_importance_uses_a_sample():
+    class CountingModel:
+        """Model without built-in importance that records how many rows it predicts."""
+
+        rows: list[int] = []
+
+        def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
+            self.rows.append(len(X))
+            return np.column_stack([1 - X["a"] / 10, X["a"] / 10])
+
+    n = MAX_PERTURBATION_ROWS + 500
+    X = pd.DataFrame({"a": np.arange(n) % 10, "b": np.ones(n)})
+    prepared = type("Prepared", (), {"X_train": X})()
+    model = CountingModel()
+    result = extract_feature_importance(model, prepared)
+    assert set(model.rows) == {MAX_PERTURBATION_ROWS}
+    assert get_importance_sample_size(model, n) == MAX_PERTURBATION_ROWS
+    assert get_importance_sample_size(model, MAX_PERTURBATION_ROWS) is None
+    assert get_importance_sample_size(Lasso().fit(X, X["a"]), n) is None
+    assert result[0]["feature"] == "a"

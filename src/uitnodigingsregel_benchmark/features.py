@@ -6,6 +6,25 @@ import numpy as np
 import pandas as pd
 from student_signal.pipeline import PreparedData
 
+# Rows for perturbation importance: SVM predicts slowly on large data, and the mean
+# effect per feature barely changes beyond this sample size.
+MAX_PERTURBATION_ROWS = 2000
+
+
+def get_importance_sample_size(model: Any, n_rows: int) -> int | None:
+    """Rows used for the importance of this model when that is a sample, else None.
+
+    Args:
+        model: Fitted sklearn-compatible estimator.
+        n_rows: Rows in the training data.
+
+    Returns:
+        MAX_PERTURBATION_ROWS for a model without built-in importance on more rows than
+        that, None when the importance uses all training data.
+    """
+    built_in = hasattr(model, "feature_importances_") or hasattr(model, "coef_")
+    return None if built_in or n_rows <= MAX_PERTURBATION_ROWS else MAX_PERTURBATION_ROWS
+
 
 def extract_feature_importance(
     model: Any,
@@ -54,7 +73,12 @@ def extract_feature_importance(
 
 
 def _perturbation_importance(model: Any, X: pd.DataFrame) -> list[dict]:
-    """Model-agnostic perturbation importance: perturb each feature by 1 std."""
+    """Model-agnostic perturbation importance: perturb each feature by 1 std.
+
+    Uses a random sample of at most MAX_PERTURBATION_ROWS rows.
+    """
+    if sample_size := get_importance_sample_size(model, len(X)):
+        X = X.sample(sample_size, random_state=42)
     if hasattr(model, "predict_proba"):
 
         def pred_fn(x: pd.DataFrame) -> np.ndarray:

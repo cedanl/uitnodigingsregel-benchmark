@@ -118,6 +118,7 @@
               }
             }
           },
+          "feature_importance_sample": {"type": "integer", "minimum": 1},
           "variable_impact": {
             "type": "array",
             "items": {
